@@ -49,6 +49,10 @@ button { cursor: pointer; }
 .amb option { color: var(--ink); }
 .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; background: var(--hero); border: 1.5px solid var(--gold); border-radius: 22px; padding: 12px 14px; }
 .nav button:not(.btn) { border: 0; background: none; color: var(--num); font-size: 15px; padding: 6px 8px; }
+.maj { margin-left: auto; position: relative; border: 1.5px solid rgba(244, 239, 226, .3); background: none; color: var(--light-muted); border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700; letter-spacing: .06em; }
+.maj.on { border-color: var(--gold-btn); background: var(--gold-btn); color: var(--gold-ink); }
+.maj.on::after { content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px var(--hero); }
+.maj small { font-weight: 600; letter-spacing: 0; margin-left: 4px; }
 .status { margin: 8px 4px 0; font-size: 12.5px; color: var(--light-muted); }
 
 /* Cartes */
@@ -176,6 +180,7 @@ button { cursor: pointer; }
   <nav class="nav" aria-label="Sections">
     <button data-go="top">Vue d’ensemble</button><button data-go="comptes">Mes comptes</button><button data-go="coffre">Mon coffre</button>
     <button class="btn gold sm" data-quick>Sauvegarde rapide</button>
+    <button class="maj" id="maj" data-maj disabled aria-label="Mise à jour">MAJ</button>
   </nav>
   <p class="status">Chiffré sur cet appareil · ouverture par Face ID</p>
   <main id="app"></main>
@@ -203,6 +208,7 @@ button { cursor: pointer; }
   var SORTS = [["nom", "Nom du compte"], ["montant", "Montant"], ["date", "Date du solde (plus ancien d’abord)"], ["espace", "Espace"]];
   var EXPENSE_CATS = ["Logement", "Courses", "Transport", "Abonnements", "Loisirs", "Santé", "Autres"];
   var STALE_DAYS = 30;
+  var APP_VERSION = "2.0.1"; // augmenté tout seul par publier.sh à chaque mise en ligne
 
   var LS_KEY = "patrimoine-v1", LS_AMB = "patrimoine-ambiance";
   var tab = "patrimoine", espace = null, filter = "all", query = "", sortBy = "nom", sheet = null;
@@ -237,7 +243,7 @@ button { cursor: pointer; }
         return { id: a.id || uid(), espace: "Mes comptes", name: a.name || "Compte", type: OLD_CAT[a.cat] || "autre", amount: +a.value || 0, date: today(), hidden: false, history: [], placements: [] };
       return {
         id: a.id || uid(), espace: a.espace || "Mes comptes", name: a.name || "Compte", type: TYPES[a.type] ? a.type : "autre",
-        amount: +a.amount || 0, date: /^\d{4}-\d\d-\d\d$/.test(a.date) ? a.date : today(), hidden: !!a.hidden,
+        bank: typeof a.bank === "string" ? a.bank : "", amount: +a.amount || 0, date: /^\d{4}-\d\d-\d\d$/.test(a.date) ? a.date : today(), hidden: !!a.hidden,
         history: Array.isArray(a.history) ? a.history : [],
         placements: (Array.isArray(a.placements) ? a.placements : []).map(function (p) { return { name: String(p.name || "Placement"), amount: +p.amount || 0, prev: isFinite(p.prev) ? +p.prev : undefined, hidden: !!p.hidden }; })
       };
@@ -271,7 +277,7 @@ button { cursor: pointer; }
     if (hidden) return '<p class="chg flat">•••• €</p>';
     if (!d) return '<p class="chg flat">= 0,00 € · Stable</p>';
     var good = debt ? d < 0 : d > 0;
-    var word = label ? " · " + (debt ? (d > 0 ? "Hausse de la dette" : "Baisse de la dette") : (d > 0 ? "Amélioration" : "Recul")) : "";
+    var word = label ? " · " + (debt ? (d > 0 ? "Dette en hausse" : "Amélioration") : (d > 0 ? "Amélioration" : "Recul")) : "";
     return '<p class="chg ' + (good ? "pos" : "neg") + '">' + (d > 0 ? "↑ +" : "↓ −") + nf.format(Math.abs(d)) + word + "</p>";
   }
 
@@ -286,9 +292,9 @@ button { cursor: pointer; }
   }
   function histHTML(a, h) {
     var n = a.history.length, prev = a.history[n - 1], cr = a.type === "credit";
-    var sd = cr ? -delta(a) : delta(a), pv = prev.v;
-    var line = h ? "•••• €" : (sd >= 0 ? "+" : "−") + nf.format(Math.abs(sd)) + " · " +
-      (pv ? (sd >= 0 ? "+" : "−") + Math.abs(sd / pv * 100).toFixed(2).replace(".", ",") + " %" : "pourcentage non calculable, valeur précédente à zéro") +
+    var sd = delta(a), pv = prev.v;
+    var line = h ? "•••• €" : '<b class="' + (sd === 0 ? "" : (sd > 0) !== cr ? "pos" : "neg") + '">' + (sd >= 0 ? "+" : "−") + nf.format(Math.abs(sd)) + " · " +
+      (pv ? (sd >= 0 ? "+" : "−") + Math.abs(sd / pv * 100).toFixed(2).replace(".", ",") + " %" : "pourcentage non calculable, valeur précédente à zéro") + "</b>" +
       " · " + (days(prev.d, a.date) > 0 ? days(prev.d, a.date) + " jours écoulés" : "Même jour");
     var items = a.history.map(function (p) { return "<li>" + frDate(p.d) + " · " + (h ? "•••• €" : (cr ? "−" : "") + nf.format(p.v)) + "</li>"; }).join("") +
       "<li><b>Actuel</b> · " + frDate(a.date) + " · " + (h ? "•••• €" : (cr ? "−" : "") + nf.format(a.amount)) + "</li>";
@@ -296,7 +302,7 @@ button { cursor: pointer; }
   }
   function accHTML(a) {
     var h = isHidden(a), cr = a.type === "credit", id = esc(a.id), out;
-    out = '<article class="acc"><h3>' + esc(a.name) + '</h3><p class="meta">' + esc(a.espace) + " · " + TYPES[a.type] + "<br>Montant au " + frDate(a.date) + "</p>" +
+    out = '<article class="acc"><h3>' + esc(a.name) + '</h3><p class="meta">' + esc(a.bank || a.espace) + " · " + TYPES[a.type] + "<br>Montant au " + frDate(a.date) + "</p>" +
       (stale(a) ? '<span class="badge">Solde à vérifier · plus de ' + STALE_DAYS + " jours</span>" : "") +
       '<p class="amt ' + (cr ? "neg" : "pos") + '">' + (h ? "•••• €" : (cr ? "– " : "") + nf.format(a.amount)) + "</p>" + chg(delta(a), h, cr) +
       '<div class="acts"><button data-vis="' + id + '">' + (a.hidden ? "Afficher" : "Masquer") + '</button><button data-edit="' + id + '">Modifier</button><button data-delacc="' + id + '">Supprimer</button></div>';
@@ -322,7 +328,7 @@ button { cursor: pointer; }
     return S.accounts.filter(function (a) {
       return (espace === null || a.espace === espace) &&
         (filter === "all" || (filter === "credit") === (a.type === "credit")) &&
-        (!q || (a.name + " " + a.espace + " " + TYPES[a.type]).toLowerCase().indexOf(q) > -1);
+        (!q || (a.name + " " + a.espace + " " + a.bank + " " + TYPES[a.type]).toLowerCase().indexOf(q) > -1);
     }).sort(function (a, b) {
       if (sortBy === "montant") return signed(b) - signed(a);
       if (sortBy === "date") return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
@@ -384,6 +390,7 @@ button { cursor: pointer; }
       '<button class="btn line" data-hideall>' + (S.hideAll ? "Afficher tous les montants" : "Masquer tous les montants") + "</button>" +
       (store && !store.wp && canPasskey() ? '<button class="btn line" data-faceon>' + (store.cred ? "Terminer l’activation de Face ID" : "Activer Face ID") + "</button>" : "") +
       (store ? '<button class="btn line" data-logout>Se déconnecter</button>' : "") + "</div>" +
+      '<p class="muted small">Version ' + APP_VERSION + (newVersion ? " · version " + esc(newVersion) + " disponible : touchez MAJ en haut." : " · à jour") + "</p>" +
       '<input type="file" id="file" accept="application/json,.json" hidden><p class="muted small" id="note"></p></section>';
   }
 
@@ -426,15 +433,15 @@ button { cursor: pointer; }
 
   function openAcc(id, addPl) {
     var a = id ? find(id) : null;
-    var d = a ? { espace: a.espace, name: a.name, type: a.type, amount: dec(a.amount), date: a.date,
+    var d = a ? { espace: a.espace, bank: a.bank, name: a.name, type: a.type, amount: dec(a.amount), date: a.date,
         pl: a.placements.map(function (p) { return { name: p.name, amount: dec(p.amount) }; }) }
-      : { espace: espace || S.espaces[0] || "", name: "", type: "courant", amount: "", date: today(), pl: [] };
+      : { espace: espace || S.espaces[0] || "", bank: "", name: "", type: "courant", amount: "", date: today(), pl: [] };
     if (addPl) d.pl.push({ name: "", amount: d.pl.length ? "" : d.amount });
     openSheet({ type: "acc", id: id || null, d: d });
   }
   function readAcc() {
     var d = sheet.d;
-    d.espace = val("f-esp"); d.name = val("f-name"); d.type = val("f-type"); d.amount = val("f-val"); d.date = val("f-date");
+    d.espace = val("f-esp"); d.bank = val("f-bank"); d.name = val("f-name"); d.type = val("f-type"); d.amount = val("f-val"); d.date = val("f-date");
     d.pl = [].map.call(document.querySelectorAll(".plrow"), function (r) { return { name: r.querySelector(".pn").value, amount: r.querySelector(".pa").value }; });
   }
   function accForm() {
@@ -442,6 +449,7 @@ button { cursor: pointer; }
     return "<h2>" + (sheet.id ? "Modifier le compte" : "Nouveau compte") + "</h2>" +
       '<label>Espace (établissement)<input id="f-esp" list="l-esp" autocomplete="off" placeholder="Ex. Crédit Agricole" value="' + esc(d.espace) + '"></label>' +
       '<datalist id="l-esp">' + S.espaces.map(function (e) { return '<option value="' + esc(e) + '">'; }).join("") + "</datalist>" +
+      '<label>Banque ou plateforme (si différente de l’espace)<input id="f-bank" autocomplete="off" placeholder="Ex. Crypto.com" value="' + esc(d.bank) + '"></label>' +
       '<label>Nom du compte<input id="f-name" autocomplete="off" placeholder="Ex. Livret A" value="' + esc(d.name) + '"></label>' +
       '<label>Type<select id="f-type">' + Object.keys(TYPES).map(function (k) { return '<option value="' + k + '"' + (k === d.type ? " selected" : "") + ">" + TYPES[k] + "</option>"; }).join("") + "</select></label>" +
       "<label>" + (cr ? "Capital restant dû" : "Montant") + '<input id="f-val" inputmode="decimal" autocomplete="off" placeholder="0"' + (hasPl ? " readonly" : "") + ' value="' + esc(hasPl ? plSum(d.pl) : d.amount) + '"></label>' +
@@ -473,8 +481,8 @@ button { cursor: pointer; }
         var old = a.placements.filter(function (o) { return o.name === x.name; })[0];
         if (old) { x.hidden = old.hidden; x.prev = Math.abs(old.amount - x.amount) > 0.004 ? old.amount : old.prev; }
       });
-      a.espace = esp; a.name = name; a.type = d.type; a.amount = r2(amt); a.date = date; a.placements = pl;
-    } else S.accounts.push({ id: uid(), espace: esp, name: name, type: d.type, amount: r2(amt), date: d.date, hidden: false, history: [], placements: pl });
+      a.espace = esp; a.bank = d.bank.trim(); a.name = name; a.type = d.type; a.amount = r2(amt); a.date = date; a.placements = pl;
+    } else S.accounts.push({ id: uid(), espace: esp, bank: d.bank.trim(), name: name, type: d.type, amount: r2(amt), date: d.date, hidden: false, history: [], placements: pl });
     if (S.espaces.indexOf(esp) < 0) S.espaces.push(esp);
     snapshot(); persist(); closeSheet(); render();
   }
@@ -758,11 +766,14 @@ button { cursor: pointer; }
         if (!n.accounts.length && !n.budget.length) { alert("Ce fichier est vide ou illisible."); return; }
         if (mode === "import") { // ajoute, ne remplace ni n’efface rien
           var have = {}; S.accounts.forEach(function (a) { have[a.id] = 1; });
-          var add = n.accounts.filter(function (a) { return !have[a.id]; });
+          var add = n.accounts.filter(function (a) { return !have[a.id]; }), same = n.accounts.filter(function (a) { return have[a.id]; });
+          if (same.length && !confirm(same.length + (same.length > 1 ? " comptes de ce fichier sont déjà dans l’appli" : " compte de ce fichier est déjà dans l’appli") +
+            " (" + same.map(function (a) { return a.name; }).join(", ") + "). Les remplacer par la version du fichier ? Annuler les laisse tels quels.")) same = [];
           n.espaces.forEach(function (e) { if (S.espaces.indexOf(e) < 0) S.espaces.push(e); });
           add.forEach(function (a) { S.accounts.push(a); });
+          same.forEach(function (a) { S.accounts = S.accounts.map(function (x) { return x.id === a.id ? a : x; }); });
           snapshot(); persist(); render();
-          note(add.length ? add.length + (add.length > 1 ? " comptes ajoutés" : " compte ajouté") + ", rien n’a été supprimé." : "Ces comptes sont déjà dans l’appli.");
+          note(add.length || same.length ? add.length + " ajouté(s), " + same.length + " mis à jour, rien n’a été supprimé." : "Ces comptes sont déjà dans l’appli, rien n’a changé.");
         } else {
           if ((S.accounts.length || S.budget.length) && !confirm("Remplacer vos données actuelles par cette sauvegarde ?")) return;
           S = n; persist(); render();
@@ -775,10 +786,40 @@ button { cursor: pointer; }
     function cell(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }
     var rows = [["Espace", "Compte", "Type", "Montant", "Date du solde", "Placements"]];
     S.accounts.forEach(function (a) {
-      rows.push([a.espace, a.name, TYPES[a.type], dec(signed(a)), frDate(a.date), a.placements.map(function (p) { return p.name + " : " + dec(p.amount); }).join(" | ")]);
+      rows.push([a.espace + (a.bank ? " (" + a.bank + ")" : ""), a.name, TYPES[a.type], dec(signed(a)), frDate(a.date), a.placements.map(function (p) { return p.name + " : " + dec(p.amount); }).join(" | ")]);
     });
     S.budget.forEach(function (b) { rows.push(["Budget", b.label, b.kind === "revenu" ? "Revenu mensuel" : "Dépense · " + (b.cat || "Autres"), dec(b.amount), "", ""]); });
     saveFile("patrimoine-" + today() + ".csv", "﻿" + rows.map(function (r) { return r.map(cell).join(";"); }).join("\r\n"), "text/csv;charset=utf-8");
+  }
+
+  /* ---------- Mises à jour ---------- */
+  var newVersion = null, updating = false;
+  function isNewer(a, b) { // a plus récente que b ?
+    var x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+    for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+    return false;
+  }
+  function showMaj() {
+    var m = document.getElementById("maj");
+    m.className = "maj" + (newVersion ? " on" : ""); m.disabled = !newVersion;
+    m.innerHTML = "MAJ" + (newVersion ? "<small>v" + esc(newVersion) + "</small>" : "");
+    m.setAttribute("aria-label", newVersion ? "Installer la version " + newVersion : "Application à jour");
+  }
+  async function checkUpdate() {
+    try {
+      var r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+      var v = (await r.json()).version;
+      if (v && isNewer(v, APP_VERSION) && v !== newVersion) { newVersion = v; showMaj(); if (dek && tab === "patrimoine" && !sheet) render(); }
+    } catch (e) {} // hors connexion : on réessaiera
+  }
+  async function applyUpdate() {
+    if (!newVersion || updating) return; updating = true;
+    var m = document.getElementById("maj"); m.textContent = "…";
+    try { await saving; localStorage.setItem("patrimoine-v2-avant-maj", localStorage.getItem(LS2) || ""); } catch (e) {} // copie de sécurité sur l’appareil
+    if (dek) { try { await quickBackup(); } catch (e) {} } // Sauvegarde rapide avant la mise à jour
+    try { if (window.caches) { var ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } } catch (e) {}
+    try { var reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+    location.replace(location.pathname + "?v=" + encodeURIComponent(newVersion)); // recharge sur place
   }
 
   /* ---------- Ambiance ---------- */
@@ -790,14 +831,15 @@ button { cursor: pointer; }
   }
 
   /* ---------- Événements ---------- */
-  var ACTS = ["go", "tab", "add", "esp", "addesp", "delesp", "filter", "showall", "hideall", "vis", "plvis", "edit", "detail", "delacc", "delbud", "verify", "reckey", "mkkey", "copykey", "savekey",
+  var ACTS = ["maj", "go", "tab", "add", "esp", "addesp", "delesp", "filter", "showall", "hideall", "vis", "plvis", "edit", "detail", "delacc", "delbud", "verify", "reckey", "mkkey", "copykey", "savekey",
     "import", "restore", "export", "quick", "faceon", "logout", "close", "save", "addpl", "rmpl", "faceid", "usepin", "userec", "ebud", "addbud"];
   var SEL = ACTS.map(function (a) { return "[data-" + a + "]"; }).join(",");
   document.addEventListener("click", function (e) {
     var t = e.target.closest(SEL);
     if (!t) return;
     var ds = t.dataset, a;
-    if ("go" in ds) { if (tab !== "patrimoine") { tab = "patrimoine"; render(); } var g = document.getElementById(ds.go); if (g) g.scrollIntoView({ behavior: "smooth" }); }
+    if ("maj" in ds) applyUpdate();
+    else if ("go" in ds) { if (tab !== "patrimoine") { tab = "patrimoine"; render(); } var g = document.getElementById(ds.go); if (g) g.scrollIntoView({ behavior: "smooth" }); }
     else if ("tab" in ds) { tab = ds.tab; render(); window.scrollTo(0, 0); }
     else if ("add" in ds) openAcc();
     else if ("esp" in ds) { espace = ds.esp || null; render(); document.getElementById("comptes").scrollIntoView({ behavior: "smooth" }); }
@@ -872,6 +914,7 @@ button { cursor: pointer; }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (dek && hiddenAt && Date.now() - hiddenAt > 15000) lock();
+    if (hiddenAt && Date.now() - hiddenAt > 60000) checkUpdate();
   });
 
   /* ---------- Démarrage ---------- */
@@ -879,6 +922,9 @@ button { cursor: pointer; }
   document.getElementById("amb").innerHTML = AMB.map(function (a) { return '<option value="' + a[0] + '">' + a[1] + "</option>"; }).join("");
   var amb = "nuit"; try { amb = localStorage.getItem(LS_AMB) || "nuit"; } catch (e) {}
   setAmb(amb);
+  showMaj(); checkUpdate(); setInterval(checkUpdate, 30 * 60 * 1000);
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
+    navigator.serviceWorker.register("sw.js").catch(function () {}); // ouverture hors connexion
   if (window.crypto && crypto.subtle) { store = loadStore(); showLock(); }
   else { var local = loadLocal(); if (local) S = local; render(); } // page hors https : pas de chiffrement possible
 })();
