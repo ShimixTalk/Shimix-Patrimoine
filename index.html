@@ -49,7 +49,8 @@ button { cursor: pointer; }
 .amb option { color: var(--ink); }
 .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; background: var(--hero); border: 1.5px solid var(--gold); border-radius: 22px; padding: 12px 14px; }
 .nav button:not(.btn) { border: 0; background: none; color: var(--num); font-size: 15px; padding: 6px 8px; }
-.maj { margin-left: auto; position: relative; border: 1.5px solid rgba(244, 239, 226, .3); background: none; color: var(--light-muted); border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700; letter-spacing: .06em; }
+.lockbtn { margin-left: auto; border: 1.5px solid var(--gold); background: rgba(255, 255, 255, .08); color: var(--num); border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700; }
+.maj { position: relative; border: 1.5px solid rgba(244, 239, 226, .3); background: none; color: var(--light-muted); border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700; letter-spacing: .06em; }
 .maj.on { border-color: var(--gold-btn); background: var(--gold-btn); color: var(--gold-ink); }
 .maj.on::after { content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px var(--hero); }
 .maj small { font-weight: 600; letter-spacing: 0; margin-left: 4px; }
@@ -180,9 +181,10 @@ button { cursor: pointer; }
   <nav class="nav" aria-label="Sections">
     <button data-go="top">Vue d’ensemble</button><button data-go="comptes">Mes comptes</button><button data-go="coffre">Mon coffre</button>
     <button class="btn gold sm" data-quick>Sauvegarde rapide</button>
+    <button class="lockbtn" data-locknow>🔒 Verrouiller</button>
     <button class="maj" id="maj" data-maj disabled aria-label="Mise à jour">MAJ</button>
   </nav>
-  <p class="status">Chiffré sur cet appareil · ouverture par Face ID</p>
+  <p class="status" id="status"></p>
   <main id="app"></main>
 </div>
 <div id="sheetRoot"></div>
@@ -208,7 +210,7 @@ button { cursor: pointer; }
   var SORTS = [["nom", "Nom du compte"], ["montant", "Montant"], ["date", "Date du solde (plus ancien d’abord)"], ["espace", "Espace"]];
   var EXPENSE_CATS = ["Logement", "Courses", "Transport", "Abonnements", "Loisirs", "Santé", "Autres"];
   var STALE_DAYS = 30;
-  var APP_VERSION = "2.0.1"; // augmenté tout seul par publier.sh à chaque mise en ligne
+  var APP_VERSION = "2.0.2"; // augmenté tout seul par publier.sh à chaque mise en ligne
 
   var LS_KEY = "patrimoine-v1", LS_AMB = "patrimoine-ambiance";
   var tab = "patrimoine", espace = null, filter = "all", query = "", sortBy = "nom", sheet = null;
@@ -390,6 +392,9 @@ button { cursor: pointer; }
       '<button class="btn line" data-hideall>' + (S.hideAll ? "Afficher tous les montants" : "Masquer tous les montants") + "</button>" +
       (store && !store.wp && canPasskey() ? '<button class="btn line" data-faceon>' + (store.cred ? "Terminer l’activation de Face ID" : "Activer Face ID") + "</button>" : "") +
       (store ? '<button class="btn line" data-logout>Se déconnecter</button>' : "") + "</div>" +
+      '<label class="fl" style="margin-top:14px">Verrouillage automatique après<select id="delay">' + [1, 5, 15, 30].map(function (m) {
+        return '<option value="' + m + '"' + (m === lockMin ? " selected" : "") + ">" + m + (m > 1 ? " minutes" : " minute") + " sans activité</option>";
+      }).join("") + "</select></label>" +
       '<p class="muted small">Version ' + APP_VERSION + (newVersion ? " · version " + esc(newVersion) + " disponible : touchez MAJ en haut." : " · à jour") + "</p>" +
       '<input type="file" id="file" accept="application/json,.json" hidden><p class="muted small" id="note"></p></section>';
   }
@@ -419,8 +424,10 @@ button { cursor: pointer; }
     return out;
   }
 
+  var BIO = isIOS() ? "Face ID" : /Macintosh/.test(navigator.userAgent) ? "Touch ID" : "Face ID / Touch ID";
+  function bio(h) { return BIO === "Face ID" ? h : h.replace(/Face ID/g, BIO); }
   function render() {
-    document.getElementById("app").innerHTML = tab === "patrimoine" ? viewPatrimoine() : viewBudget();
+    document.getElementById("app").innerHTML = bio(tab === "patrimoine" ? viewPatrimoine() : viewBudget());
   }
   function renderList() { var l = document.getElementById("list"); if (l) l.innerHTML = listHTML(); }
 
@@ -559,12 +566,12 @@ button { cursor: pointer; }
     var t = sheet.type, body = t === "acc" ? accForm() : t === "verify" ? verifyForm() : t === "bud" ? budForm() : keyForm();
     var foot = t === "key" ? (sheet.key ? '<button class="btn gold" data-close>J’ai noté ma clé</button>' : '<button class="btn gold" data-mkkey>' + (store && store.wr ? "Créer une nouvelle clé" : "Créer ma clé de secours") + "</button>")
       : (t === "verify" && !sheet.ids.length ? "" : (sheet.id ? '<button class="btn line" data-' + (t === "bud" ? "delbud" : "delacc") + '="' + esc(sheet.id) + '">Supprimer</button>' : "") + '<button class="btn gold" data-save>Enregistrer</button>');
-    document.getElementById("sheetRoot").innerHTML = '<div class="scrim" data-close></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' +
-      body + '<p class="err" id="f-err" role="alert"></p><div class="actions">' + foot + "</div></div>";
+    document.getElementById("sheetRoot").innerHTML = bio('<div class="scrim" data-close></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' +
+      body + '<p class="err" id="f-err" role="alert"></p><div class="actions">' + foot + "</div></div>");
   }
 
   /* ---------- Enregistrement chiffré ---------- */
-  function note(m) { var f = document.getElementById("note"); if (f) f.textContent = m; }
+  function note(m) { var f = document.getElementById("note"); if (f) f.textContent = bio(m); }
   function persist() {
     if (!dek) { // page hors https : pas de chiffrement possible, enregistrement en clair comme avant
       try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { note("Impossible d’enregistrer sur cet appareil : faites une sauvegarde."); }
@@ -623,16 +630,45 @@ button { cursor: pointer; }
   async function openWith(raw) {
     var k = await aes(raw);
     S = norm(JSON.parse(td.decode(await unseal(k, store.d))));
-    dekRaw = raw; dek = k;
+    dekRaw = raw; dek = k; startSession();
     if (store.out) { delete store.out; saveStore(); }
     document.body.classList.remove("locked"); render();
   }
-  function lockMsg(m) { var e = document.getElementById("l-err"); if (e) e.textContent = m; }
-  function lock() { dek = null; dekRaw = null; S = norm(); if (sheet) closeSheet(); showLock(); }
+  function lockMsg(m) { var e = document.getElementById("l-err"); if (e) e.textContent = bio(m); }
+  function lock() { dek = null; dekRaw = null; endSession(); S = norm(); if (sheet) closeSheet(); showLock(); }
+
+  /* ---------- Session ----------
+     Après ouverture, la clé de déchiffrement est gardée dans la mémoire de session de l’onglet
+     (sessionStorage : effacée quand l’appli ou l’onglet est fermé, jamais écrite sur le disque de façon durable).
+     Elle permet de recharger la page ou d’installer une MAJ sans retaper le code.
+     Elle est effacée au verrouillage, et l’appli se verrouille après lockMin minutes sans activité. */
+  var SS_KEY = "patrimoine-session", LS_DELAY = "patrimoine-verrou-minutes";
+  var lockMin = 5, lastAct = Date.now(), lastSaved = 0;
+  try { var lm = +localStorage.getItem(LS_DELAY); if ([1, 5, 15, 30].indexOf(lm) > -1) lockMin = lm; } catch (e) {}
+  function startSession() { lastAct = Date.now(); saveSession(); }
+  function saveSession() {
+    if (!dekRaw) return;
+    try { sessionStorage.setItem(SS_KEY, JSON.stringify({ k: b64(dekRaw), t: lastAct })); lastSaved = lastAct; } catch (e) {}
+  }
+  function endSession() { try { sessionStorage.removeItem(SS_KEY); } catch (e) {} }
+  function readSession() {
+    try {
+      var o = JSON.parse(sessionStorage.getItem(SS_KEY));
+      if (o && o.k && Date.now() - o.t < lockMin * 60000) return o;
+    } catch (e) {}
+    endSession(); return null;
+  }
+  function activity() { // chaque toucher ou frappe repousse le verrouillage
+    if (!dek) return;
+    if (Date.now() - lastAct > lockMin * 60000) { lock(); return; }
+    lastAct = Date.now();
+    if (lastAct - lastSaved > 5000) saveSession();
+  }
+  function checkIdle() { if (dek && Date.now() - lastAct > lockMin * 60000) lock(); }
   function iconSrc() { var l = document.querySelector('link[rel="apple-touch-icon"]'); return l ? l.href : ""; }
   function lockCard(inner, msg) {
-    return '<section class="lock"><div class="card"><img src="' + iconSrc() + '" alt=""><h1>Mon patrimoine</h1>' + inner +
-      '<p class="err" id="l-err" role="alert">' + esc(msg || "") + "</p></div></section>";
+    return bio('<section class="lock"><div class="card"><img src="' + iconSrc() + '" alt=""><h1>Mon patrimoine</h1>' + inner +
+      '<p class="err" id="l-err" role="alert">' + esc(msg || "") + "</p></div></section>");
   }
   function showLock(msg) {
     document.body.classList.add("locked");
@@ -743,7 +779,7 @@ button { cursor: pointer; }
     var d = new Date(), hm = String(d.getHours()).padStart(2, "0") + "h" + String(d.getMinutes()).padStart(2, "0");
     // chiffrée : le code ou la clé de secours l’ouvrent, pas la passkey
     var data = store ? JSON.stringify({ app: "mon-patrimoine", v: 2, it: store.it, ks: store.ks, wc: store.wc, rs: store.rs, rit: store.rit, wr: store.wr, d: store.d }) : JSON.stringify(S, null, 1);
-    await shareOrSave("patrimoine-sauvegarde-" + today() + "-" + hm + ".json", data, "application/json");
+    await shareOrSave("Patrimoine-sauvegarde-" + today() + "-" + hm + ".json", data, "application/json");
   }
   async function decryptBackup(o) {
     var pin = prompt("Code de secours ou clé de secours de cette sauvegarde :");
@@ -819,6 +855,7 @@ button { cursor: pointer; }
     if (dek) { try { await quickBackup(); } catch (e) {} } // Sauvegarde rapide avant la mise à jour
     try { if (window.caches) { var ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } } catch (e) {}
     try { var reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+    lastAct = Date.now(); saveSession(); // la session continue après le rechargement : pas de code à retaper
     location.replace(location.pathname + "?v=" + encodeURIComponent(newVersion)); // recharge sur place
   }
 
@@ -831,14 +868,15 @@ button { cursor: pointer; }
   }
 
   /* ---------- Événements ---------- */
-  var ACTS = ["maj", "go", "tab", "add", "esp", "addesp", "delesp", "filter", "showall", "hideall", "vis", "plvis", "edit", "detail", "delacc", "delbud", "verify", "reckey", "mkkey", "copykey", "savekey",
+  var ACTS = ["locknow", "maj", "go", "tab", "add", "esp", "addesp", "delesp", "filter", "showall", "hideall", "vis", "plvis", "edit", "detail", "delacc", "delbud", "verify", "reckey", "mkkey", "copykey", "savekey",
     "import", "restore", "export", "quick", "faceon", "logout", "close", "save", "addpl", "rmpl", "faceid", "usepin", "userec", "ebud", "addbud"];
   var SEL = ACTS.map(function (a) { return "[data-" + a + "]"; }).join(",");
   document.addEventListener("click", function (e) {
     var t = e.target.closest(SEL);
     if (!t) return;
     var ds = t.dataset, a;
-    if ("maj" in ds) applyUpdate();
+    if ("locknow" in ds) lock();
+    else if ("maj" in ds) applyUpdate();
     else if ("go" in ds) { if (tab !== "patrimoine") { tab = "patrimoine"; render(); } var g = document.getElementById(ds.go); if (g) g.scrollIntoView({ behavior: "smooth" }); }
     else if ("tab" in ds) { tab = ds.tab; render(); window.scrollTo(0, 0); }
     else if ("add" in ds) openAcc();
@@ -868,14 +906,14 @@ button { cursor: pointer; }
     else if ("copykey" in ds) {
       if (navigator.clipboard) navigator.clipboard.writeText(sheet.key).then(function () { setErr(""); t.textContent = "Copiée ✓"; }, function () { setErr("Copie impossible : notez la clé à la main."); });
     }
-    else if ("savekey" in ds) shareOrSave("cle-de-secours-patrimoine.txt", "MON PATRIMOINE — CLÉ DE SECOURS\n\n" + sheet.key + "\n\nElle ouvre l’appli et vos sauvegardes si vous oubliez votre code.\n", "text/plain");
+    else if ("savekey" in ds) shareOrSave("Patrimoine-cle-de-secours.txt", "MON PATRIMOINE — CLÉ DE SECOURS\n\n" + sheet.key + "\n\nElle ouvre l’appli et vos sauvegardes si vous oubliez votre code.\n", "text/plain");
     else if ("import" in ds) { fileMode = "import"; document.getElementById("file").click(); }
     else if ("restore" in ds) { fileMode = "restore"; document.getElementById("file").click(); }
     else if ("export" in ds) exportCsv();
     else if ("quick" in ds) quickBackup();
     else if ("faceon" in ds) activateFaceId();
     else if ("logout" in ds) {
-      if (!confirm("Vous déconnecter ? Il faudra votre code de secours pour rouvrir l’appli, puis Face ID reprendra.")) return;
+      if (!confirm(bio("Vous déconnecter ? Il faudra votre code de secours pour rouvrir l’appli, puis Face ID reprendra."))) return;
       store.out = true; try { saveStore(); } catch (x) {} lock();
     }
     else if ("close" in ds) closeSheet();
@@ -892,6 +930,7 @@ button { cursor: pointer; }
     var id = e.target.id;
     if (id === "sort") { sortBy = e.target.value; renderList(); }
     else if (id === "amb") setAmb(e.target.value);
+    else if (id === "delay") { lockMin = +e.target.value; try { localStorage.setItem(LS_DELAY, String(lockMin)); } catch (x) {} note("L’appli se verrouillera après " + lockMin + (lockMin > 1 ? " minutes" : " minute") + " sans activité."); }
     else if (id === "f-type") { readAcc(); renderSheet(); }
     else if (id === "f-kind") { sheet.d = { label: val("f-label"), kind: val("f-kind"), cat: val("f-bcat") || "Autres", amount: val("f-amt") }; renderSheet(); }
     else if (id === "file" && e.target.files[0]) { readFile(e.target.files[0]); e.target.value = ""; }
@@ -908,12 +947,14 @@ button { cursor: pointer; }
     else if (e.target.id === "f-rec") unlockRecovery(val("rec"));
     else if (e.target.id === "f-setup") setup(val("p1"), val("p2"));
   });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheet) closeSheet(); });
+  document.addEventListener("keydown", function (e) { activity(); if (e.key === "Escape" && sheet) closeSheet(); });
+  ["pointerdown", "touchstart", "wheel"].forEach(function (ev) { document.addEventListener(ev, activity, { passive: true, capture: true }); });
+  setInterval(checkIdle, 15000);
   // Face ID à chaque ouverture : verrouille quand on quitte l’appli.
   // 15 s de marge pour le menu Partager et le choix de fichier, qui masquent brièvement la page.
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (dek && hiddenAt && Date.now() - hiddenAt > 15000) lock();
+    checkIdle();
     if (hiddenAt && Date.now() - hiddenAt > 60000) checkUpdate();
   });
 
@@ -925,7 +966,13 @@ button { cursor: pointer; }
   showMaj(); checkUpdate(); setInterval(checkUpdate, 30 * 60 * 1000);
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
     navigator.serviceWorker.register("sw.js").catch(function () {}); // ouverture hors connexion
-  if (window.crypto && crypto.subtle) { store = loadStore(); showLock(); }
+  document.getElementById("status").textContent = bio("Chiffré sur cet appareil · ouverture par Face ID");
+  if (window.crypto && crypto.subtle) {
+    store = loadStore();
+    var ses = store && readSession();
+    if (ses) { lastAct = ses.t; openWith(unb64(ses.k)).catch(function () { endSession(); showLock(); }); }
+    else showLock();
+  }
   else { var local = loadLocal(); if (local) S = local; render(); } // page hors https : pas de chiffrement possible
 })();
 </script>
